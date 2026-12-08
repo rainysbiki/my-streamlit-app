@@ -1,5 +1,5 @@
 import streamlit as st
-from ui_shared import init_shared_state, inject_shared_css, render_sidebar
+from ui_shared import flush_pending_save, init_shared_state, inject_shared_css, render_sidebar
 
 st.set_page_config(
     page_title="Spanish Sentence Decoder",
@@ -45,3 +45,5 @@ st.markdown(
     """<div class="footer-credit"><strong>Made by:</strong> Napasorn Tieamtan &nbsp;|&nbsp; <strong>Student ID:</strong> 6840104422</div>""",
     unsafe_allow_html=True,
 )
+
+flush_pending_save()

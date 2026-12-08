@@ -8,12 +8,13 @@ import streamlit as st
 import pandas as pd
 from nlp_logic import decode_spanish_sentence
 from ui_shared import (
+    flush_pending_save,
     get_clean_infinitive,
     get_gemini_client,
     init_shared_state,
     inject_shared_css,
+    queue_save,
     render_sidebar,
-    save_auto_saved_vocab,
     sync_saved_vocab_to_book,
 )
 
@@ -28,8 +29,9 @@ init_shared_state()
 inject_shared_css()
 render_sidebar("Sentence Decoder")
 
-
-# TENSE EXPLANATION & USAGE 
+# ==========================================
+# TENSE EXPLANATION & USAGE DETAIL VIEW
+# ==========================================
 if st.session_state.selected_tense_item is not None:
     item = st.session_state.selected_tense_item
     if st.button("Back to Sentence Decoder"):
@@ -68,10 +70,12 @@ if st.session_state.selected_tense_item is not None:
 
     st.subheader("Example")
     st.success(item.get("example", "No example available."))
+    flush_pending_save()
     st.stop()
 
-
-# SENTENCE DECODER 
+# ==========================================
+# SENTENCE DECODER MAIN VIEW
+# ==========================================
 st.markdown(
     """<div class="main-wrap">
 <div class="title-spanish" style="font-size: 2.6rem !important;">SENTENCE</div>
@@ -197,7 +201,7 @@ if st.session_state.decoded_data is not None:
                 st.session_state.auto_saved_vocab = st.session_state.auto_saved_vocab[
                     ~st.session_state.auto_saved_vocab["Word"].astype(str).str.strip().isin(words)
                 ].reset_index(drop=True)
-                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
+                queue_save()
                 st.toast("Removed all words in this sentence from My vocab.")
             else:
                 new_rows = pd.DataFrame(
@@ -214,8 +218,8 @@ if st.session_state.decoded_data is not None:
                 st.session_state.auto_saved_vocab = pd.concat(
                     [st.session_state.auto_saved_vocab, new_rows], ignore_index=True
                 ).drop_duplicates(subset=["Word"]).reset_index(drop=True)
-                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
                 sync_saved_vocab_to_book()
+                queue_save()
                 st.toast("Saved all words to My vocab!")
 
         def _handle_toggle_single(v_item, inf_word, currently_saved):
@@ -223,7 +227,7 @@ if st.session_state.decoded_data is not None:
                 st.session_state.auto_saved_vocab = st.session_state.auto_saved_vocab[
                     st.session_state.auto_saved_vocab["Word"].astype(str).str.strip() != inf_word
                 ].reset_index(drop=True)
-                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
+                queue_save()
                 st.toast(f"Removed '{inf_word}' from My vocab.")
             else:
                 new_row = pd.DataFrame(
@@ -237,8 +241,8 @@ if st.session_state.decoded_data is not None:
                 st.session_state.auto_saved_vocab = pd.concat(
                     [st.session_state.auto_saved_vocab, new_row], ignore_index=True
                 ).drop_duplicates(subset=["Word"]).reset_index(drop=True)
-                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
                 sync_saved_vocab_to_book()
+                queue_save()
                 st.toast(f"Saved '{inf_word}' to My vocab!")
 
         vh_right.button(
@@ -276,3 +280,5 @@ if st.session_state.decoded_data is not None:
                     on_click=_handle_toggle_single,
                     args=(v, inf_val, is_saved),
                 )
+
+flush_pending_save()

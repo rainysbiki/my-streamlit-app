@@ -14,5 +14,8 @@ env/
 # Environment variables
 .env
 
+# Local data directory (moved to browser localStorage)
+data/
+
 # macOS system files
 .DS_Store

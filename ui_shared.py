@@ -1,14 +1,13 @@
-import os
+import hashlib
 import json
 import streamlit as st
 import pandas as pd
+from streamlit_js_eval import streamlit_js_eval
 
-
-# Persistent Storage ในโฟลเดอร์ data/
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-AUTO_VOCAB_PATH = os.path.join(DATA_DIR, "auto_saved_vocab.csv")
-VOCAB_STATE_PATH = os.path.join(DATA_DIR, "vocab_book_state.json")
+# ==========================================
+# Browser localStorage Configuration
+# ==========================================
+LS_KEY = "spanish_decoder:v1"
 AUTO_VOCAB_COLS = ["Word", "Base Form (Infinitive)", "Part of Speech", "English Meaning"]
 DEFAULT_COMPLETE_COLS = ["Word", "Part of Speech", "Meaning", "Note"]
 
@@ -18,31 +17,6 @@ def get_gemini_client(api_key: str):
     """สร้าง Gemini API client ครั้งเดียวด้วย @st.cache_resource"""
     from google import genai
     return genai.Client(api_key=api_key.strip())
-
-
-def load_auto_saved_vocab() -> pd.DataFrame:
-    if os.path.exists(AUTO_VOCAB_PATH):
-        try:
-            df = pd.read_csv(AUTO_VOCAB_PATH, dtype=str, encoding="utf-8-sig").fillna("")
-            df.columns = [str(c).lstrip("\ufeff").strip() for c in df.columns]
-            for col in AUTO_VOCAB_COLS:
-                if col not in df.columns:
-                    df[col] = ""
-            df = df[AUTO_VOCAB_COLS]
-            return df[df["Word"].astype(str).str.strip() != ""].reset_index(drop=True)
-        except Exception:
-            pass
-    return pd.DataFrame(columns=AUTO_VOCAB_COLS)
-
-
-def save_auto_saved_vocab(df: pd.DataFrame) -> None:
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        clean_df = df.reindex(columns=AUTO_VOCAB_COLS, fill_value="").fillna("")
-        clean_df = clean_df[clean_df["Word"].astype(str).str.strip() != ""].reset_index(drop=True)
-        clean_df.to_csv(AUTO_VOCAB_PATH, index=False, encoding="utf-8")
-    except Exception:
-        pass
 
 
 def _serialize_tables(tables: list[dict]) -> list[dict]:
@@ -73,14 +47,115 @@ def _deserialize_tables(raw_tables: list[dict]) -> list[dict]:
     return out
 
 
-def load_vocab_book_state() -> dict | None:
-    if os.path.exists(VOCAB_STATE_PATH):
-        try:
-            with open(VOCAB_STATE_PATH, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return None
+def _default_complete_tables() -> list[dict]:
+    return [
+        {
+            "id": 1,
+            "title": "Vocab Table 1",
+            "df": pd.DataFrame([[""] * len(DEFAULT_COMPLETE_COLS)], columns=DEFAULT_COMPLETE_COLS),
+            "ended": False,
+        }
+    ]
+
+
+def _set_default_storage_state() -> None:
+    st.session_state.auto_saved_vocab = pd.DataFrame(columns=AUTO_VOCAB_COLS)
+    st.session_state.vocab_step = "intro"
+    st.session_state.template_locked = False
+    st.session_state.vocab_theme = "Classic Red"
+    st.session_state.vocab_table_counter = 2
+    st.session_state.complete_tables = _default_complete_tables()
+
+
+def build_storage_payload() -> str:
+    """รวม auto_saved_vocab + vocab_book จาก session_state เป็น JSON string"""
+    saved_df = st.session_state.get("auto_saved_vocab")
+    if saved_df is None or saved_df.empty:
+        saved_records = []
+    else:
+        clean_df = saved_df.reindex(columns=AUTO_VOCAB_COLS, fill_value="").fillna("")
+        clean_df = clean_df[clean_df["Word"].astype(str).str.strip() != ""]
+        saved_records = clean_df.astype(str).to_dict(orient="records")
+
+    payload = {
+        "version": 1,
+        "auto_saved_vocab": saved_records,
+        "vocab_book": {
+            "vocab_step": st.session_state.get("vocab_step", "intro"),
+            "template_locked": bool(st.session_state.get("template_locked", False)),
+            "vocab_theme": st.session_state.get("vocab_theme", "Classic Red"),
+            "vocab_table_counter": int(st.session_state.get("vocab_table_counter", 2)),
+            "complete_tables": _serialize_tables(
+                st.session_state.get("complete_tables") or _default_complete_tables()
+            ),
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def apply_storage_payload(raw: str) -> bool:
+    """
+    Parse JSON แล้วใส่ลง session_state
+    รองรับทั้งรูปแบบใหม่ (version 1) และรูปแบบเดิม (vocab_book_state.json ที่มี complete_tables ชั้นบนสุด)
+    คืนค่า True ถ้าสำเร็จ, False ถ้า JSON เสียหาย
+    """
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON root must be an object.")
+    except Exception as exc:
+        st.error(f"ไม่สามารถอ่านข้อมูลสมุดคำศัพท์ได้ (JSON ไม่ถูกต้อง): {exc}")
+        _set_default_storage_state()
+        return False
+
+    # รองรับไฟล์ vocab_book_state.json แบบเดิม
+    if "complete_tables" in parsed and "vocab_book" not in parsed:
+        vocab_book = parsed
+        auto_records = []
+    else:
+        vocab_book = parsed.get("vocab_book") if isinstance(parsed.get("vocab_book"), dict) else {}
+        auto_records = parsed.get("auto_saved_vocab") if isinstance(parsed.get("auto_saved_vocab"), list) else []
+
+    if auto_records:
+        df_auto = pd.DataFrame(auto_records).reindex(columns=AUTO_VOCAB_COLS, fill_value="").fillna("")
+        df_auto = df_auto[df_auto["Word"].astype(str).str.strip() != ""].reset_index(drop=True)
+    else:
+        df_auto = pd.DataFrame(columns=AUTO_VOCAB_COLS)
+
+    st.session_state.auto_saved_vocab = df_auto
+    st.session_state.template_locked = bool(vocab_book.get("template_locked", False))
+    st.session_state.vocab_step = (
+        "book" if st.session_state.template_locked else str(vocab_book.get("vocab_step", "intro"))
+    )
+    st.session_state.vocab_theme = str(vocab_book.get("vocab_theme", "Classic Red"))
+    st.session_state.vocab_table_counter = int(vocab_book.get("vocab_table_counter", 2))
+    loaded_complete = _deserialize_tables(vocab_book.get("complete_tables", []))
+    st.session_state.complete_tables = loaded_complete or _default_complete_tables()
+    for tbl in st.session_state.complete_tables:
+        tbl["ver"] = tbl.get("ver", 0) + 1
+    return True
+
+
+def queue_save() -> None:
+    """คิวการบันทึกลง localStorage (จะเขียนจริงเฉพาะเมื่อข้อมูลเปลี่ยนจากที่บันทึกล่าสุด)"""
+    payload = build_storage_payload()
+    h = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:12]
+    if h != st.session_state.get("_ls_written_hash"):
+        st.session_state._ls_pending = (h, payload)
+
+
+def flush_pending_save() -> None:
+    """เรียกเป็นบรรทัดสุดท้ายของทุกหน้า เพื่อส่งคำสั่งเขียน localStorage ไปยังเบราว์เซอร์"""
+    pending = st.session_state.get("_ls_pending")
+    if not pending:
+        return
+    h, payload = pending
+    js = f"(localStorage.setItem({json.dumps(LS_KEY)}, {json.dumps(payload)}), 'ok')"
+    result = streamlit_js_eval(js_expressions=js, key=f"ls_save_{h}")
+    if result == "ok":
+        st.session_state._ls_written_hash = h
+        if st.session_state.get("_ls_pending", (None,))[0] == h:
+            st.session_state._ls_pending = None
 
 
 def get_clean_infinitive(v: dict) -> str:
@@ -92,19 +167,23 @@ def get_clean_infinitive(v: dict) -> str:
 
 
 def sync_saved_vocab_to_book() -> None:
-    """ซิงก์คำศัพท์จาก st.session_state.auto_saved_vocab เข้าตาราง Complete Table 1 ทันที"""
+    """ซิงก์คำศัพท์จาก st.session_state.auto_saved_vocab เข้าตารางล่าสุดที่เปิดแก้ไขอยู่"""
     saved_df = st.session_state.get("auto_saved_vocab")
     tables = st.session_state.get("complete_tables")
     if saved_df is None or saved_df.empty or not tables:
         return
 
-    tbl0 = tables[0]
-    tbl0_df = tbl0["df"]
-    if "Word" not in tbl0_df.columns:
+    target_tbl = next((t for t in reversed(tables) if not t.get("ended", False)), tables[0])
+    target_df = target_tbl["df"]
+    if "Word" not in target_df.columns:
         return
 
-    existing_words = set(tbl0_df["Word"].astype(str).str.strip().tolist())
-    target_cols = list(tbl0_df.columns)
+    existing_words = set()
+    for t in tables:
+        if "Word" in t["df"].columns:
+            existing_words.update(t["df"]["Word"].astype(str).str.strip().tolist())
+
+    target_cols = list(target_df.columns)
     new_rows = []
     for _, r in saved_df.iterrows():
         inf_word = str(r.get("Base Form (Infinitive)", "") or "").strip()
@@ -130,34 +209,15 @@ def sync_saved_vocab_to_book() -> None:
 
     if new_rows:
         imported_df = pd.DataFrame(new_rows, columns=target_cols)
-        non_empty_tbl0 = tbl0_df[
-            tbl0_df.apply(lambda r: any(str(v).strip() != "" for v in r), axis=1)
+        non_empty = target_df[
+            target_df.apply(lambda r: any(str(v).strip() != "" for v in r), axis=1)
         ]
-        tbl0["df"] = pd.concat([non_empty_tbl0, imported_df], ignore_index=True)
-        tbl0["ver"] = tbl0.get("ver", 0) + 1
-        save_vocab_book_state()
-
-
-def save_vocab_book_state() -> None:
-    try:
-        os.makedirs(DATA_DIR, exist_ok=True)
-        payload = {
-            "vocab_step": st.session_state.get("vocab_step", "intro"),
-            "template_locked": bool(st.session_state.get("template_locked", False)),
-            "vocab_theme": st.session_state.get("vocab_theme", "Classic Red"),
-            "vocab_table_counter": int(st.session_state.get("vocab_table_counter", 2)),
-            "complete_tables": _serialize_tables(st.session_state.get("complete_tables", [])),
-        }
-        with open(VOCAB_STATE_PATH, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+        target_tbl["df"] = pd.concat([non_empty, imported_df], ignore_index=True)
+        target_tbl["ver"] = target_tbl.get("ver", 0) + 1
+        queue_save()
 
 
 def init_shared_state() -> None:
-    if "auto_saved_vocab" not in st.session_state:
-        st.session_state.auto_saved_vocab = load_auto_saved_vocab()
-
     if "decoded_data" not in st.session_state:
         st.session_state.decoded_data = None
 
@@ -167,36 +227,22 @@ def init_shared_state() -> None:
     if "selected_tense_item" not in st.session_state:
         st.session_state.selected_tense_item = None
 
-    if "vocab_state_loaded" not in st.session_state:
-        persisted = load_vocab_book_state()
-        if persisted:
-            st.session_state.template_locked = bool(persisted.get("template_locked", False))
-            st.session_state.vocab_step = "book" if st.session_state.template_locked else persisted.get("vocab_step", "intro")
-            st.session_state.vocab_theme = persisted.get("vocab_theme", "Classic Red")
-            st.session_state.vocab_table_counter = int(persisted.get("vocab_table_counter", 2))
-            loaded_complete = _deserialize_tables(persisted.get("complete_tables", []))
-            st.session_state.complete_tables = loaded_complete or [
-                {
-                    "id": 1,
-                    "title": "Vocab Table 1",
-                    "df": pd.DataFrame([[""] * len(DEFAULT_COMPLETE_COLS)], columns=DEFAULT_COMPLETE_COLS),
-                    "ended": False,
-                }
-            ]
+    if "storage_loaded" not in st.session_state:
+        raw = streamlit_js_eval(
+            js_expressions=f"localStorage.getItem({json.dumps(LS_KEY)}) ?? ''",
+            key="ls_load",
+        )
+        if raw is None:
+            st.caption("กำลังโหลดสมุดคำศัพท์…")
+            st.stop()
+        if raw:
+            apply_storage_payload(raw)
         else:
-            st.session_state.vocab_step = "intro"
-            st.session_state.template_locked = False
-            st.session_state.vocab_theme = "Classic Red"
-            st.session_state.vocab_table_counter = 2
-            st.session_state.complete_tables = [
-                {
-                    "id": 1,
-                    "title": "Vocab Table 1",
-                    "df": pd.DataFrame([[""] * len(DEFAULT_COMPLETE_COLS)], columns=DEFAULT_COMPLETE_COLS),
-                    "ended": False,
-                }
-            ]
-        st.session_state.vocab_state_loaded = True
+            _set_default_storage_state()
+        st.session_state._ls_written_hash = hashlib.sha1(
+            build_storage_payload().encode("utf-8")
+        ).hexdigest()[:12]
+        st.session_state.storage_loaded = True
 
 
 def inject_shared_css() -> None:
@@ -498,8 +544,6 @@ def inject_shared_css() -> None:
             margin: 0 !important;
         }
 
-        [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="stTextInput"],
-        [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="stTextInput"] div,
         [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="stTextInput"] [data-baseweb="input"],
         [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="stTextInput"] [data-baseweb="base-input"] {
             border: none !important;
@@ -510,13 +554,20 @@ def inject_shared_css() -> None:
             width: 100% !important;
         }
 
+        [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="InputInstructions"] {
+            display: none !important;
+        }
+
         [data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .tense-grid-marker) [data-testid="stTextInput"] input {
+            position: relative !important;
+            z-index: 2 !important;
             padding: 0.35rem 0.25rem !important;
             min-height: 2rem !important;
             width: 100% !important;
             background: transparent !important;
             background-color: transparent !important;
             color: #1F1F1F !important;
+            caret-color: #1F1F1F !important;
             font-size: 0.96rem !important;
             cursor: text !important;
         }

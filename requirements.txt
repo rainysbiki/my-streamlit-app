@@ -2,5 +2,4 @@ streamlit
 pandas
 google-genai
 pydantic
-
-pydantic
+streamlit-js-eval>=0.1.7
