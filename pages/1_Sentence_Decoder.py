@@ -181,7 +181,6 @@ if st.session_state.decoded_data is not None:
     st.divider()
 
     # 4. Extracted Vocabulary
-    st.session_state.auto_saved_vocab = load_auto_saved_vocab()
     vh_left, vh_right = st.columns([3, 1], vertical_alignment="center")
     vh_left.subheader("Extracted Vocabulary")
     vocab_items = data.get("vocabulary", [])

@@ -23,20 +23,26 @@ def get_gemini_client(api_key: str):
 def load_auto_saved_vocab() -> pd.DataFrame:
     if os.path.exists(AUTO_VOCAB_PATH):
         try:
-            df = pd.read_csv(AUTO_VOCAB_PATH, dtype=str).fillna("")
+            df = pd.read_csv(AUTO_VOCAB_PATH, dtype=str, encoding="utf-8-sig").fillna("")
+            df.columns = [str(c).lstrip("\ufeff").strip() for c in df.columns]
             for col in AUTO_VOCAB_COLS:
                 if col not in df.columns:
                     df[col] = ""
-            return df[AUTO_VOCAB_COLS]
+            df = df[AUTO_VOCAB_COLS]
+            return df[df["Word"].astype(str).str.strip() != ""].reset_index(drop=True)
         except Exception:
             pass
     return pd.DataFrame(columns=AUTO_VOCAB_COLS)
 
 
 def save_auto_saved_vocab(df: pd.DataFrame) -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    clean_df = df.reindex(columns=AUTO_VOCAB_COLS, fill_value="").fillna("")
-    clean_df.to_csv(AUTO_VOCAB_PATH, index=False, encoding="utf-8-sig")
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        clean_df = df.reindex(columns=AUTO_VOCAB_COLS, fill_value="").fillna("")
+        clean_df = clean_df[clean_df["Word"].astype(str).str.strip() != ""].reset_index(drop=True)
+        clean_df.to_csv(AUTO_VOCAB_PATH, index=False, encoding="utf-8")
+    except Exception:
+        pass
 
 
 def _serialize_tables(tables: list[dict]) -> list[dict]:

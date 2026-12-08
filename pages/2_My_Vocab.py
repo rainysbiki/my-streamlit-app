@@ -265,8 +265,6 @@ else:
             mapped_rows.append(row_dict)
         return pd.DataFrame(mapped_rows, columns=target_cols)
 
-    st.session_state.auto_saved_vocab = load_auto_saved_vocab()
-
     if not st.session_state.auto_saved_vocab.empty and st.session_state.complete_tables:
         tbl0_df = st.session_state.complete_tables[0]["df"]
         if "Word" in tbl0_df.columns:
