@@ -1,0 +1,18 @@
+# Streamlit secrets (contains API keys - NEVER commit)
+.streamlit/secrets.toml
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Environment variables
+.env
+
+# macOS system files
+.DS_Store
