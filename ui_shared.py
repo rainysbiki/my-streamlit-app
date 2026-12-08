@@ -3,9 +3,8 @@ import json
 import streamlit as st
 import pandas as pd
 
-# ==========================================
+
 # Persistent Storage ในโฟลเดอร์ data/
-# ==========================================
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.path.join(BASE_DIR, "data")
 AUTO_VOCAB_PATH = os.path.join(DATA_DIR, "auto_saved_vocab.csv")
@@ -145,8 +144,67 @@ def inject_shared_css() -> None:
             display: none;
         }
 
-        [data-testid="stAppViewContainer"] {
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stHeader"] {
             background-color: #FFFFFF;
+            color: #1F1F1F !important;
+        }
+
+        /* บังคับสีตัวอักษรเข้มชัดเจนแม้ผู้ใช้เปิด Dark Mode ในเบราว์เซอร์/Streamlit */
+        [data-testid="stAppViewContainer"] h1,
+        [data-testid="stAppViewContainer"] h2,
+        [data-testid="stAppViewContainer"] h3,
+        [data-testid="stAppViewContainer"] p,
+        [data-testid="stAppViewContainer"] label,
+        [data-testid="stAppViewContainer"] [data-testid="stMarkdownContainer"],
+        [data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"] {
+            color: #1F1F1F;
+        }
+
+        [data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"] p {
+            color: #4B5563 !important;
+        }
+
+        [data-testid="stAppViewContainer"] .stButton > button[kind="secondary"],
+        [data-testid="stAppViewContainer"] .stDownloadButton > button {
+            background-color: #FFFFFF !important;
+            color: #1F1F1F !important;
+            border: 1.5px solid #D1D5DB !important;
+        }
+
+        [data-testid="stAppViewContainer"] .stButton > button[kind="secondary"]:hover,
+        [data-testid="stAppViewContainer"] .stDownloadButton > button:hover {
+            background-color: #F3F4F6 !important;
+            color: #111111 !important;
+            border-color: #1F1F1F !important;
+        }
+
+        [data-testid="stAppViewContainer"] .stButton > button[kind="primary"] {
+            color: #FFFFFF !important;
+        }
+
+        [data-testid="stTextArea"] textarea {
+            background-color: #F8FAFC !important;
+            color: #1F1F1F !important;
+            caret-color: #1F1F1F !important;
+        }
+
+        [data-testid="stTextArea"] textarea::placeholder,
+        [data-testid="stTextInput"] input::placeholder {
+            color: #6B7280 !important;
+            opacity: 1 !important;
+        }
+
+        [data-testid="stExpander"] {
+            background-color: #FFFFFF !important;
+            color: #1F1F1F !important;
+            border-color: #D1D5DB !important;
+        }
+
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+            background-color: #FFFFFF !important;
+            color: #1F1F1F !important;
         }
 
         [data-testid="stSidebar"] {
@@ -181,14 +239,14 @@ def inject_shared_css() -> None:
         }
 
         [data-testid="stSidebar"] .stButton > button[kind="primary"] {
-            background-color: #7DF3F5;
-            color: #111111;
-            border: 2px solid #1F1F1F;
+            background-color: #7DF3F5 !important;
+            color: #111111 !important;
+            border: 2px solid #1F1F1F !important;
         }
 
         [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
-            background-color: #66EAEB;
-            color: #111111;
+            background-color: #66EAEB !important;
+            color: #111111 !important;
         }
 
         .main-wrap {
