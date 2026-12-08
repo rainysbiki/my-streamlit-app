@@ -90,7 +90,9 @@ else:
         f"""<style>
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"],
-[data-testid="stHeader"] {{
+[data-testid="stHeader"],
+[data-testid="stSidebar"],
+[data-testid="stSidebar"] > div:first-child {{
     background-color: {theme["bg"]} !important;
 }}
 </style>""",

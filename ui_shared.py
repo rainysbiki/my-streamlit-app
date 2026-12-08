@@ -290,7 +290,9 @@ def inject_shared_css() -> None:
             border-color: #1F1F1F !important;
         }
 
-        [data-testid="stAppViewContainer"] .stButton > button[kind="primary"] {
+        [data-testid="stAppViewContainer"] .stButton > button[kind="primary"],
+        [data-testid="stAppViewContainer"] .stButton > button[kind="primary"] p,
+        [data-testid="stAppViewContainer"] .stButton > button[kind="primary"] span {
             color: #FFFFFF !important;
         }
 
@@ -348,13 +350,19 @@ def inject_shared_css() -> None:
             border-color: #1F1F1F;
         }
 
-        [data-testid="stSidebar"] .stButton > button[kind="primary"] {
+        [data-testid="stSidebar"] .stButton > button[kind="primary"],
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] p,
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] span {
             background-color: #7DF3F5 !important;
             color: #111111 !important;
+        }
+
+        [data-testid="stSidebar"] .stButton > button[kind="primary"] {
             border: 2px solid #1F1F1F !important;
         }
 
-        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
+        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover,
+        [data-testid="stSidebar"] .stButton > button[kind="primary"]:hover p {
             background-color: #66EAEB !important;
             color: #111111 !important;
         }
