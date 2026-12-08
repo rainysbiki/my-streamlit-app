@@ -83,17 +83,75 @@ def load_vocab_book_state() -> dict | None:
     return None
 
 
+def get_clean_infinitive(v: dict) -> str:
+    base = str(v.get("base_form", "") or "").strip()
+    word = str(v.get("word", "") or "").strip()
+    if base and base.lower() not in ("-", "n/a", "none", "null"):
+        return base
+    return word or "-"
+
+
+def sync_saved_vocab_to_book() -> None:
+    """ซิงก์คำศัพท์จาก st.session_state.auto_saved_vocab เข้าตาราง Complete Table 1 ทันที"""
+    saved_df = st.session_state.get("auto_saved_vocab")
+    tables = st.session_state.get("complete_tables")
+    if saved_df is None or saved_df.empty or not tables:
+        return
+
+    tbl0 = tables[0]
+    tbl0_df = tbl0["df"]
+    if "Word" not in tbl0_df.columns:
+        return
+
+    existing_words = set(tbl0_df["Word"].astype(str).str.strip().tolist())
+    target_cols = list(tbl0_df.columns)
+    new_rows = []
+    for _, r in saved_df.iterrows():
+        inf_word = str(r.get("Base Form (Infinitive)", "") or "").strip()
+        if not inf_word or inf_word.lower() in ("-", "n/a", "none", "null"):
+            inf_word = str(r.get("Word", "") or "").strip()
+        if not inf_word or inf_word in existing_words:
+            continue
+        existing_words.add(inf_word)
+        row_dict = {}
+        for col in target_cols:
+            cl = col.strip().lower()
+            if "word" in cl or "vocab" in cl:
+                row_dict[col] = inf_word
+            elif "base" in cl or "infinitive" in cl or "v.inf" in cl:
+                row_dict[col] = inf_word
+            elif "part of speech" in cl or cl == "pos":
+                row_dict[col] = str(r.get("Part of Speech", "") or "")
+            elif "meaning" in cl or "translation" in cl or "definition" in cl:
+                row_dict[col] = str(r.get("English Meaning", "") or "")
+            else:
+                row_dict[col] = ""
+        new_rows.append(row_dict)
+
+    if new_rows:
+        imported_df = pd.DataFrame(new_rows, columns=target_cols)
+        non_empty_tbl0 = tbl0_df[
+            tbl0_df.apply(lambda r: any(str(v).strip() != "" for v in r), axis=1)
+        ]
+        tbl0["df"] = pd.concat([non_empty_tbl0, imported_df], ignore_index=True)
+        tbl0["ver"] = tbl0.get("ver", 0) + 1
+        save_vocab_book_state()
+
+
 def save_vocab_book_state() -> None:
-    os.makedirs(DATA_DIR, exist_ok=True)
-    payload = {
-        "vocab_step": st.session_state.get("vocab_step", "intro"),
-        "template_locked": bool(st.session_state.get("template_locked", False)),
-        "vocab_theme": st.session_state.get("vocab_theme", "Classic Red"),
-        "vocab_table_counter": int(st.session_state.get("vocab_table_counter", 2)),
-        "complete_tables": _serialize_tables(st.session_state.get("complete_tables", [])),
-    }
-    with open(VOCAB_STATE_PATH, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        payload = {
+            "vocab_step": st.session_state.get("vocab_step", "intro"),
+            "template_locked": bool(st.session_state.get("template_locked", False)),
+            "vocab_theme": st.session_state.get("vocab_theme", "Classic Red"),
+            "vocab_table_counter": int(st.session_state.get("vocab_table_counter", 2)),
+            "complete_tables": _serialize_tables(st.session_state.get("complete_tables", [])),
+        }
+        with open(VOCAB_STATE_PATH, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
 
 def init_shared_state() -> None:

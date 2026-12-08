@@ -8,12 +8,13 @@ import streamlit as st
 import pandas as pd
 from nlp_logic import decode_spanish_sentence
 from ui_shared import (
+    get_clean_infinitive,
     get_gemini_client,
     init_shared_state,
     inject_shared_css,
-    load_auto_saved_vocab,
     render_sidebar,
     save_auto_saved_vocab,
+    sync_saved_vocab_to_book,
 )
 
 st.set_page_config(
@@ -185,22 +186,16 @@ if st.session_state.decoded_data is not None:
     vh_left.subheader("Extracted Vocabulary")
     vocab_items = data.get("vocabulary", [])
     if vocab_items:
-        saved_words_set = set(st.session_state.auto_saved_vocab["Word"].astype(str).tolist())
-        current_words = [
-            str(v.get("base_form", "")).strip() or str(v.get("word", "-")).strip()
-            for v in vocab_items
-        ]
-        all_saved = all(w in saved_words_set for w in current_words)
+        saved_words_set = set(
+            st.session_state.auto_saved_vocab["Word"].astype(str).str.strip().tolist()
+        )
+        current_words = [get_clean_infinitive(v) for v in vocab_items]
+        all_saved = bool(current_words) and all(w in saved_words_set for w in current_words)
 
-        if vh_right.button(
-            "All Saved (Unsave All)" if all_saved else "Save All",
-            key="save_all_extracted_vocab",
-            type="primary" if all_saved else "secondary",
-            use_container_width=True,
-        ):
-            if all_saved:
+        def _handle_save_all(items, words, currently_all_saved):
+            if currently_all_saved:
                 st.session_state.auto_saved_vocab = st.session_state.auto_saved_vocab[
-                    ~st.session_state.auto_saved_vocab["Word"].astype(str).isin(current_words)
+                    ~st.session_state.auto_saved_vocab["Word"].astype(str).str.strip().isin(words)
                 ].reset_index(drop=True)
                 save_auto_saved_vocab(st.session_state.auto_saved_vocab)
                 st.toast("Removed all words in this sentence from My vocab.")
@@ -208,20 +203,52 @@ if st.session_state.decoded_data is not None:
                 new_rows = pd.DataFrame(
                     [
                         {
-                            "Word": str(v.get("base_form", "")).strip() or str(v.get("word", "")).strip(),
-                            "Base Form (Infinitive)": str(v.get("base_form", "")).strip(),
-                            "Part of Speech": v.get("pos", ""),
-                            "English Meaning": v.get("meaning", ""),
+                            "Word": get_clean_infinitive(v),
+                            "Base Form (Infinitive)": get_clean_infinitive(v),
+                            "Part of Speech": str(v.get("pos", "") or ""),
+                            "English Meaning": str(v.get("meaning", "") or ""),
                         }
-                        for v in vocab_items
+                        for v in items
                     ]
                 )
                 st.session_state.auto_saved_vocab = pd.concat(
                     [st.session_state.auto_saved_vocab, new_rows], ignore_index=True
-                ).drop_duplicates(subset=["Word"])
+                ).drop_duplicates(subset=["Word"]).reset_index(drop=True)
                 save_auto_saved_vocab(st.session_state.auto_saved_vocab)
-                st.toast("Saved all words to My vocab (data/auto_saved_vocab.csv)!")
-            st.rerun()
+                sync_saved_vocab_to_book()
+                st.toast("Saved all words to My vocab!")
+
+        def _handle_toggle_single(v_item, inf_word, currently_saved):
+            if currently_saved:
+                st.session_state.auto_saved_vocab = st.session_state.auto_saved_vocab[
+                    st.session_state.auto_saved_vocab["Word"].astype(str).str.strip() != inf_word
+                ].reset_index(drop=True)
+                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
+                st.toast(f"Removed '{inf_word}' from My vocab.")
+            else:
+                new_row = pd.DataFrame(
+                    [{
+                        "Word": inf_word,
+                        "Base Form (Infinitive)": inf_word,
+                        "Part of Speech": str(v_item.get("pos", "") or ""),
+                        "English Meaning": str(v_item.get("meaning", "") or ""),
+                    }]
+                )
+                st.session_state.auto_saved_vocab = pd.concat(
+                    [st.session_state.auto_saved_vocab, new_row], ignore_index=True
+                ).drop_duplicates(subset=["Word"]).reset_index(drop=True)
+                save_auto_saved_vocab(st.session_state.auto_saved_vocab)
+                sync_saved_vocab_to_book()
+                st.toast(f"Saved '{inf_word}' to My vocab!")
+
+        vh_right.button(
+            "All Saved (Unsave All)" if all_saved else "Save All",
+            key="save_all_extracted_vocab",
+            type="primary" if all_saved else "secondary",
+            use_container_width=True,
+            on_click=_handle_save_all,
+            args=(vocab_items, current_words, all_saved),
+        )
 
         with st.container():
             st.markdown('<span class="tense-grid-marker"></span>', unsafe_allow_html=True)
@@ -234,37 +261,18 @@ if st.session_state.decoded_data is not None:
 
             for i, v in enumerate(vocab_items):
                 word_val = str(v.get("word", "-"))
-                inf_val = str(v.get("base_form", "")).strip() or word_val
+                inf_val = get_clean_infinitive(v)
                 is_saved = inf_val in saved_words_set
                 vc1, vc2, vc3, vc4, vc5 = st.columns([1.1, 1.1, 1.2, 1.8, 1.0])
                 vc1.markdown(f"**{word_val}**")
                 vc2.write(v.get("base_form", "-"))
                 vc3.write(v.get("pos", "-"))
                 vc4.write(v.get("meaning", "-"))
-                if vc5.button(
+                vc5.button(
                     "Saved" if is_saved else "Save",
                     key=f"toggle_save_vocab_{i}_{inf_val}",
                     type="primary" if is_saved else "secondary",
                     use_container_width=True,
-                ):
-                    if is_saved:
-                        st.session_state.auto_saved_vocab = st.session_state.auto_saved_vocab[
-                            st.session_state.auto_saved_vocab["Word"].astype(str) != inf_val
-                        ].reset_index(drop=True)
-                        save_auto_saved_vocab(st.session_state.auto_saved_vocab)
-                        st.toast(f"Removed '{inf_val}' from My vocab.")
-                    else:
-                        new_row = pd.DataFrame(
-                            [{
-                                "Word": inf_val,
-                                "Base Form (Infinitive)": str(v.get("base_form", "")).strip(),
-                                "Part of Speech": v.get("pos", ""),
-                                "English Meaning": v.get("meaning", ""),
-                            }]
-                        )
-                        st.session_state.auto_saved_vocab = pd.concat(
-                            [st.session_state.auto_saved_vocab, new_row], ignore_index=True
-                        ).drop_duplicates(subset=["Word"])
-                        save_auto_saved_vocab(st.session_state.auto_saved_vocab)
-                        st.toast(f"Saved '{inf_val}' to My vocab (data/auto_saved_vocab.csv)!")
-                    st.rerun()
+                    on_click=_handle_toggle_single,
+                    args=(v, inf_val, is_saved),
+                )

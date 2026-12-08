@@ -10,9 +10,9 @@ from ui_shared import (
     DEFAULT_COMPLETE_COLS,
     init_shared_state,
     inject_shared_css,
-    load_auto_saved_vocab,
     render_sidebar,
     save_vocab_book_state,
+    sync_saved_vocab_to_book,
 )
 
 st.set_page_config(
@@ -245,44 +245,7 @@ else:
                     save_vocab_book_state()
                     st.rerun()
 
-    def build_rows_from_saved_vocab(saved_df: pd.DataFrame, target_cols: list[str]) -> pd.DataFrame:
-        mapped_rows = []
-        for _, r in saved_df.iterrows():
-            inf_word = str(r.get("Base Form (Infinitive)", "")).strip() or str(r.get("Word", "")).strip()
-            row_dict = {}
-            for col in target_cols:
-                cl = col.strip().lower()
-                if "word" in cl or "vocab" in cl:
-                    row_dict[col] = inf_word
-                elif "base" in cl or "infinitive" in cl or "v.inf" in cl:
-                    row_dict[col] = inf_word
-                elif "part of speech" in cl or cl == "pos":
-                    row_dict[col] = str(r.get("Part of Speech", ""))
-                elif "meaning" in cl or "translation" in cl or "definition" in cl:
-                    row_dict[col] = str(r.get("English Meaning", ""))
-                else:
-                    row_dict[col] = ""
-            mapped_rows.append(row_dict)
-        return pd.DataFrame(mapped_rows, columns=target_cols)
-
-    if not st.session_state.auto_saved_vocab.empty and st.session_state.complete_tables:
-        tbl0_df = st.session_state.complete_tables[0]["df"]
-        if "Word" in tbl0_df.columns:
-            existing_words = set(tbl0_df["Word"].astype(str).str.strip().tolist())
-            saved_inf_series = st.session_state.auto_saved_vocab.apply(
-                lambda r: str(r.get("Base Form (Infinitive)", "")).strip() or str(r.get("Word", "")).strip(),
-                axis=1,
-            )
-            new_saved = st.session_state.auto_saved_vocab[~saved_inf_series.isin(existing_words)]
-            if not new_saved.empty:
-                imported_df = build_rows_from_saved_vocab(new_saved, list(tbl0_df.columns))
-                non_empty_tbl0 = tbl0_df[
-                    tbl0_df.apply(lambda r: any(str(v).strip() != "" for v in r), axis=1)
-                ]
-                st.session_state.complete_tables[0]["df"] = pd.concat(
-                    [non_empty_tbl0, imported_df], ignore_index=True
-                )
-                st.session_state.complete_tables[0]["ver"] = st.session_state.complete_tables[0].get("ver", 0) + 1
+    sync_saved_vocab_to_book()
 
     for i in range(len(st.session_state.complete_tables)):
         render_vocab_table_card(st.session_state.complete_tables, i)
